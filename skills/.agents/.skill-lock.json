@@ -145,9 +145,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/engineering/to-tickets/SKILL.md",
-      "skillFolderHash": "2dee20ad722a31c04ededf9f2d83842473573045",
+      "skillFolderHash": "f0d279fd436cfd2630f2b612cbb3068f3a745e20",
       "installedAt": "2026-07-08T18:57:04.648Z",
-      "updatedAt": "2026-10-07T10:12:23.829Z"
+      "updatedAt": "2026-11-29T12:29:14.072Z",
+      "commit": "bbadaa631c37af594e5a05c9cefacd9956136b18"
     },
     "wait-what": {
       "source": "mattpocock/skills",
@@ -190,20 +191,11 @@
       "source": "humanlayer/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/humanlayer/skills.git",
+      "commit": "4d69d20f6e9b57b4fcf0d501ccfb1be961f0f329",
       "skillPath": "plugins/show-me/skills/show-me/SKILL.md",
       "skillFolderHash": "362200ac2fb3c17b765049444e88de73767e6d08",
       "installedAt": "2026-08-25T07:03:13.391Z",
-      "updatedAt": "2026-09-27T17:32:06.712Z"
-    },
-    "archify": {
-      "source": "tt-a1i/archify",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/tt-a1i/archify.git",
-      "skillPath": "archify/SKILL.md",
-      "skillFolderHash": "e91df37318f9adec8b39150a2738beb4cd22bad5",
-      "installedAt": "2026-09-14T06:08:49.137Z",
-      "updatedAt": "2026-11-26T07:26:11.952Z",
-      "commit": "d6b0f71f25a3337ed2fcd09c973cacf67be7baba"
+      "updatedAt": "2026-11-29T12:28:37.268Z"
     },
     "retro": {
       "source": "mattpocock/skills",
@@ -285,19 +277,7 @@
     "findSkillsPrompt": true
   },
   "lastSelectedAgents": [
-    "amp",
-    "cline",
-    "codex",
-    "cursor",
-    "droid",
-    "fx",
-    "gemini-cli",
-    "github-copilot",
-    "kilo",
-    "kimi-code-cli",
     "opencode",
-    "pi",
-    "warp",
-    "zed"
+    "pi"
   ]
 }
