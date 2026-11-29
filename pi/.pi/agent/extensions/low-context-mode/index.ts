@@ -1,4 +1,5 @@
 import {
+  PiContext,
   PiExtension,
   type PiRegistrationContext,
   type PiRegistrationError,
@@ -44,6 +45,15 @@ const lowContextModePlugin = PiExtension.define<LowContextModeServices, LowConte
       yield* registrations.events.on(
         'model_select',
         (event): LowContextModeEventEffect => service.applyModel(event.model).pipe(Effect.as(undefined)),
+      )
+      yield* registrations.events.on(
+        'agent_start',
+        (): LowContextModeEventEffect =>
+          Effect.gen(function* () {
+            const context = yield* PiContext
+            yield* service.applyModel(context.model)
+            return undefined
+          }),
       )
       yield* registrations.events.on(
         'session_shutdown',

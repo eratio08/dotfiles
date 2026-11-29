@@ -17,6 +17,7 @@
     "@earendil-works/pi-ai": "0.99.1",
     "@earendil-works/pi-coding-agent": "^0.99.1",
     "@types/node": "^24.10.1",
+    "fast-check": "^4.11.0",
     "typescript": "^5.9.3"
   },
   "dependencies": {

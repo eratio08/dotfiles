@@ -3,6 +3,7 @@ import test from 'node:test'
 import type { Model } from '@earendil-works/pi-ai'
 import { Pi, PiContext, type PiContextTag, PiSession, PiUi } from '@eratio08/pi-effect'
 import { Effect, Layer, ManagedRuntime } from 'effect'
+import * as fc from 'fast-check'
 import lowContextModeExtension, {
   LOW_CONTEXT_WINDOW as PUBLIC_LOW_CONTEXT_WINDOW,
   parseLowContextCommand as publicParseLowContextCommand,
@@ -161,7 +162,7 @@ async function withLayerHarness<A>(
   }
 }
 
-type TestExtensionContext = { hasUI: boolean }
+type TestExtensionContext = { hasUI: boolean; readonly model: ContextTestModel }
 type TestExtensionEvent = { model?: ContextTestModel }
 type TestEventHandler = (event: TestExtensionEvent, context: TestExtensionContext) => Promise<void>
 type TestCommandHandler = (args: string, context: TestExtensionContext) => Promise<void>
@@ -174,6 +175,7 @@ type ExtensionHarness = {
   statuses: Status[]
   savedEntries: Array<{ type: string; data: { mode: LowContextMode } }>
   context: TestExtensionContext
+  setModel(model: ContextTestModel): Promise<boolean>
   setEntries(entries: unknown[]): void
   setBranch(entries: unknown[]): void
 }
@@ -201,9 +203,16 @@ async function createExtensionHarness(options: LayerHarnessOptions = {}): Promis
     setModel: async (nextModel: ContextTestModel): Promise<boolean> => {
       if (options.setModelFailure !== undefined) throw options.setModelFailure
       if (options.setModelRejected) return false
+      const previousModel = activeModel
       activeModel = nextModel
       modelChanges.push(nextModel)
-      await events.get('model_select')?.({ model: nextModel }, context)
+      if (
+        previousModel.api !== nextModel.api ||
+        previousModel.provider !== nextModel.provider ||
+        previousModel.id !== nextModel.id
+      ) {
+        await events.get('model_select')?.({ model: nextModel }, context)
+      }
       return true
     },
   }
@@ -255,6 +264,9 @@ async function createExtensionHarness(options: LayerHarnessOptions = {}): Promis
     statuses,
     savedEntries,
     context,
+    setModel(nextModel: ContextTestModel): Promise<boolean> {
+      return api.setModel(nextModel)
+    },
     setEntries(nextEntries: unknown[]): void {
       entries = nextEntries
     },
@@ -314,6 +326,40 @@ test('should change only the context window given a mode transition', () => {
   //then
   assert.equal(changed.id, source.id)
   assert.equal(changed.contextWindow, LARGE_CONTEXT_WINDOW)
+})
+
+test('should preserve the latest saved mode for any valid session history', () => {
+  fc.assert(
+    fc.property(fc.array(fc.constantFrom<LowContextMode>('on', 'off')), (modes) => {
+      const entries = modes.map((mode) => ({
+        type: 'custom',
+        customType: 'low-context-mode',
+        data: { mode },
+      }))
+
+      assert.equal(restoreLowContextMode(entries), modes.at(-1) ?? 'on')
+    }),
+  )
+})
+
+test('should cap model context windows for any selected and registered window', () => {
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 1, max: 2_000_000 }),
+      fc.integer({ min: 1, max: 2_000_000 }),
+      fc.constantFrom<LowContextMode>('on', 'off'),
+      (selectedWindow, registeredWindow, mode) => {
+        const source = model(selectedWindow)
+        const result = contextModel(source, mode, registeredWindow)
+        const expectedWindow = mode === 'on' ? Math.min(registeredWindow, PUBLIC_LOW_CONTEXT_WINDOW) : registeredWindow
+
+        assert.equal(result.contextWindow, expectedWindow)
+        assert.deepEqual({ ...result, contextWindow: source.contextWindow }, source)
+        assert.equal(source.contextWindow, selectedWindow)
+        assert.equal(result === source, selectedWindow === expectedWindow)
+      },
+    ),
+  )
 })
 
 test('should build stable model keys and display off mode given model configuration', () => {
@@ -463,6 +509,21 @@ test('should reapply saved mode given session start and model selection', async 
   //then
   assert.equal(harness.modelChanges.at(-1)?.contextWindow, 272_000)
   assert.equal(harness.modelChanges.length, 2)
+})
+
+test('should reapply mode before the first request given a same-model context reset', async () => {
+  //given
+  const restoredModel = model(LARGE_CONTEXT_WINDOW)
+  const harness = await createExtensionHarness({ initialModel: restoredModel })
+  harness.setEntries([{ type: 'custom', customType: 'low-context-mode', data: { mode: 'on' } }])
+
+  //when
+  await harness.events.get('session_start')?.({}, harness.context)
+  await harness.setModel(restoredModel)
+  await harness.events.get('agent_start')?.({}, harness.context)
+
+  //then
+  assert.equal(harness.context.model.contextWindow, 272_000)
 })
 
 test('should apply on mode given a non-GPT model', async () => {
