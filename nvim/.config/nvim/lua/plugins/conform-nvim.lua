@@ -42,7 +42,7 @@ return {
         },
         roc = {
           command = 'roc',
-          args = { 'fmt', '--stdin', '-' },
+          args = { 'fmt', '--stdin' },
           stdin = true,
         }
       },

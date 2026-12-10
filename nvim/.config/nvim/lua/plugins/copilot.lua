@@ -16,6 +16,7 @@ return {
   },
   config = function ()
     require('copilot').setup({
+      enabled = false,
       panel = {
         enabled = false,
         keymap = {
@@ -40,6 +41,7 @@ return {
       },
       filetypes = {
         gleam = false,
+        roc = false,
       },
     })
 

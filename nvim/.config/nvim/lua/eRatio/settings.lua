@@ -26,7 +26,7 @@ vim.opt.hidden         = true                           -- keep buffers on navig
 vim.opt.background     = 'dark'                         -- opt.background color brightness
 vim.opt.undofile       = true                           -- enable undo file
 vim.opt.scrolloff      = 15                             --- opt.undo file location- add scroll offset
-vim.opt.colorcolumn    = { 80, 120 }                    -- vertical marker at column
+vim.opt.colorcolumn    = { '80', '120' }                -- vertical marker at column
 vim.opt.list           = false                          -- show invisible characters
 vim.opt.listchars      = { tab = '» ', trail = '_', nbsp = '␣', --[[eol = '⏎', space = '·']] }
 vim.opt.guicursor      = ''                             -- disable cursor styles
