@@ -49,7 +49,7 @@
 		"firefox": {
 			"enabled": true,
 			"command": "npx",
-			"args": ["-y", "@mozilla/firefox-mcp@0.11.2", "--tool-preset", "developer", "--firefox-path", "/Applications/Firefox Developer Edition.app/Contents/MacOS/firefox"],
+			"args": ["-y", "@mozilla/firefox-mcp@0.11.2", "--headless", "--tool-preset", "developer", "--firefox-path", "/Applications/Firefox Developer Edition.app/Contents/MacOS/firefox"],
 			"exposure": "codemode"
 		},
 		"effect-ui": {
