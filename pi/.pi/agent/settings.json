@@ -67,8 +67,7 @@
   ],
   "extensions": [
     "-extensions/caveman/index.ts",
-    "-extensions/herdr-blocker/index.ts",
-    "-extensions/anti-slop/index.ts"
+    "-extensions/herdr-blocker/index.ts"
   ],
   "hideThinkingBlock": true
 }

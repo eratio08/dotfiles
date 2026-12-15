@@ -25,7 +25,7 @@
 				"https://aws-mcp.eu-central-1.api.aws/mcp",
 				"--metadata",
 				"AWS_REGION=eu-central-1",
-        "--skip-auth"
+				"--skip-auth"
 			],
 			"exposure": "codemode"
 		},
@@ -35,15 +35,26 @@
 			"exposure": "codemode"
 		},
 		"playwright": {
-			"enabled": true,
+			"enabled": false,
 			"command": "bunx",
-			"args": ["-y", "@playwright/mcp@0.0.83"],
+			"args": ["-y", "@playwright/mcp@0.0.86", "--config", "/Users/el/.pi/agent/playwright-mcp.json"],
 			"exposure": "codemode"
 		},
 		"chrome-devtools": {
 			"enabled": false,
 			"command": "bunx",
 			"args": ["-y", "chrome-devtools-mcp@1.9.0", "--no-usage-statistics"],
+			"exposure": "codemode"
+		},
+		"firefox": {
+			"enabled": true,
+			"command": "npx",
+			"args": ["-y", "@mozilla/firefox-mcp@0.11.2", "--tool-preset", "developer", "--firefox-path", "/Applications/Firefox Developer Edition.app/Contents/MacOS/firefox"],
+			"exposure": "codemode"
+		},
+		"effect-ui": {
+			"enabled": false,
+			"url": "http://127.0.0.1:4774/mcp",
 			"exposure": "codemode"
 		}
 	}
