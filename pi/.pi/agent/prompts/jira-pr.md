@@ -26,8 +26,8 @@ Need: propose commit groups.
 Use `git diff --cached --name-only` only to list staged files.
 Need: propose commit groups and confirm what is ready to commit.
 
-Use `git log --oneline -5` only to inspect recent commit titles.
-Need: avoid duplicate commits and show what will likely be pushed.
+Inspect the staged, unstaged, and untracked changes.
+Inspect the existing commits that the PR will include and the commits that the push will include.
 
 Use `git rev-parse --abbrev-ref --symbolic-full-name '@{u}'` only to detect upstream branch.
 Need: decide between `git push` and `git push -u origin <branch>`.
@@ -42,28 +42,11 @@ If current branch already has open PR, stop and ask whether to update it or use 
 
 ## Step 2: Resolve Jira ticket
 
-Infer Jira key from branch name first.
-Use uppercase key plus number pattern such as `ABC-123`.
-If missing or ambiguous, ask.
-Use same Jira key for every commit in this run unless I ask otherwise.
+Infer the Jira key from the branch name first.
+Use the uppercase key plus number pattern such as `ABC-123`.
+Use the same Jira key for every commit in this run unless I ask otherwise.
 
-## Step 3: Propose commit groups
-
-Group changes by behavior change.
-Prefer one commit per logical change.
-Before committing, show proposed groups and ask for approval.
-
-Format:
-
-```text
-Proposed commit groups:
-1. API validation fix in src/api/... and tests/...
-2. PR template cleanup in .github/...
-```
-
-Do not create commits before approval.
-
-## Step 4: Choose gitmoji
+## Step 3: Choose gitmoji
 
 Use literal emoji.
 
@@ -80,31 +63,9 @@ Use literal emoji.
 | Configuration | `🔧` |
 | Cleanup | `🔥` |
 
-If unclear, ask.
-PR title emoji should summarize whole PR.
+The PR title emoji must summarize the whole PR.
 
-## Step 5: Create commits
-
-Create signed commits only.
-Use `git commit -S`.
-If signing fails, stop.
-
-Commit title format:
-
-```text
-JIRA-123 ✨ Descriptive title
-```
-
-If commit has body, keep it short and explain why.
-
-Stage only approved files.
-Use `git diff --cached` right before commit.
-Need: verify staged files match approved commit group.
-
-Leave unrelated worktree changes untouched.
-Never amend, rebase, or rewrite history unless I ask.
-
-## Step 6: Draft PR
+## Step 4: Draft PR
 
 PR title format matches commit title format:
 
@@ -128,19 +89,49 @@ Use full Jira URL only when I give it or repo conventions make it obvious.
 Otherwise use Jira key only.
 Do not add extra sections.
 
+## Step 5: Propose commits and PR
+
+Group changes by behavior change.
+Prefer one commit per logical change.
+Choose the PR base branch.
+If the base branch is clear, use the default branch or upstream base branch.
+
+Show the complete plan:
+1. Proposed commit groups in order, with a title and file list for each group.
+2. Existing commits that the PR will include and commits that the push will include.
+3. PR base branch, title, and body.
+
+If a detail is missing or ambiguous, mark it in the plan.
+Ask for approval of the complete plan in one request.
+Include any missing or ambiguous Jira key, gitmoji, grouping, or base branch in that request.
+If I supply missing values and approve the plan in the same response, use those values without another approval.
+Create commits, push, and create the PR only after approval and resolution of all questions.
+If the approved plan must change, stop and ask again.
+
+## Step 6: Create commits
+
+Create signed commits only.
+Use `git commit -S`.
+If signing fails, stop.
+
+Commit title format:
+
+```text
+JIRA-123 ✨ Descriptive title
+```
+
+If a commit has a body, keep it short and explain why.
+
+Stage only approved files.
+Use `git diff --cached` right before the commit.
+Make sure that the staged files match the approved commit group.
+
+Leave unrelated worktree changes untouched.
+Never amend, rebase, or rewrite history unless I ask.
+
 ## Step 7: Push and create PR
 
-If base branch ambiguous, ask.
-Otherwise use default branch or upstream base branch.
-
-Before PR creation, show:
-1. Commit list to be pushed.
-2. PR title.
-3. PR body.
-
-Ask for final approval if any part was inferred.
-
-If branch has no upstream, push with:
+If the branch has no upstream, push with:
 
 ```sh
 git push -u origin "$(git branch --show-current)"
@@ -180,7 +171,4 @@ Report in this order:
 
 ## Stop conditions
 
-Stop and ask if commit grouping is ambiguous.
-Stop and ask if Jira key is missing or ambiguous.
-Stop and ask if gitmoji choice is ambiguous.
-Stop and report error if signed commit setup fails.
+If signed commit setup fails, stop and report the error.
