@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.6.1",
+  "lastChangelogVersion": "1.10.0",
   "theme": "rose-pine-moon",
   "defaultProvider": "github-copilot",
   "defaultModel": "gpt-6-luna",
@@ -14,21 +14,7 @@
     {
       "source": "npm:@tran-quil/pi-rose-pine",
       "themes": [
-        "-themes/rose-pine.json"
-      ]
-    },
-    {
-      "source": "git:github.com/DietrichGebert/ponytail",
-      "extensions": [
-        "-pi-extension/index.js"
-      ],
-      "skills": [
-        "-skills/ponytail/SKILL.md",
-        "-skills/ponytail-audit/SKILL.md",
-        "-skills/ponytail-debt/SKILL.md",
-        "-skills/ponytail-gain/SKILL.md",
-        "-skills/ponytail-help/SKILL.md",
-        "-skills/ponytail-review/SKILL.md"
+        "+themes/rose-pine.json"
       ]
     },
     "npm:@plannotator/pi-extension",
@@ -40,13 +26,12 @@
   "enabledModels": [
     "github-copilot/gpt-6-luna",
     "github-copilot/gpt-6.1-terra",
-    "github-copilot/gemini-4-neon"
+    "github-copilot/gemini-4-neon",
+    "github-copilot/claude-haiku-5.5"
   ],
   "skills": [
-    "~/.local/state/sparness/opencode/skills",
     "~/.opencode/skills",
     "-skills/cavecrew/SKILL.md",
-    "-skills/aws-billing-and-cost-management/SKILL.md",
     "-skills/aws-blocks/SKILL.md",
     "-skills/aws-cdk/SKILL.md",
     "-skills/aws-cloudformation/SKILL.md",
@@ -75,7 +60,10 @@
     "-skills/to-spec/SKILL.md",
     "-skills/to-tickets/SKILL.md",
     "-skills/triage/SKILL.md",
-    "+skills/ripwire-write-tests/SKILL.md"
+    "+skills/ripwire-write-tests/SKILL.md",
+    "+skills/aws-billing-and-cost-management/SKILL.md",
+    "-../../.opencode/skills/plannotator/SKILL.md",
+    "-../../.opencode/skills/test-skill/SKILL.md"
   ],
   "extensions": [
     "-extensions/caveman/index.ts",
