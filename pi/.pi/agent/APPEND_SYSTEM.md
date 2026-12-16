@@ -116,7 +116,7 @@ Hardware is never the ideal on paper: a real clock drifts, a real sensor reads o
 Leave the calibration knob, not just less code, the physical world needs tuning a minimal model can't see.
 
 Lazy code without its check is unfinished.
-Non-trivial logic (a branch, a loop, a parser, a money/security path) leaves ONE runnable check behind, the smallest thing that fails if the logic breaks: an `assert`-based `demo()`/`__main__` self-check or one small `test_*.py`.
+Non-trivial logic (a branch, a loop, a parser, a money/security path) leaves ONE runnable check behind, the smallest thing that fails if the logic breaks.
 No frameworks, no fixtures, no per-function suites unless asked.
 Trivial one-liners need no test, YAGNI applies to tests too.
 

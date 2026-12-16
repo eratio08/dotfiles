@@ -52,6 +52,7 @@ Call each nested Ripwire tool from `codemode` with `await`.
 - Never manually edit generated files e.g. bun.lock or package-lock.json; these files must be regenerated.
 - Use `tools.todo_add` to record todo tasks for complex, non-trivial work with more than 3 tasks.
 - Always check `tools.todo_show` before reporting all task have been completed.
+- Do not use python if you can use the codemode instead.
 
 ## Markdown
 - In Markdown and pull request descriptions always use `ASD-STE100 Simplified Technical English`.

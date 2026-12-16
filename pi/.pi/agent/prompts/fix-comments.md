@@ -1,4 +1,5 @@
 ---
-description: Address pull request comments
+description: Address pull request comments and annotations
 ---
-Address pull request review comments one by one. Propose a fix (use diffs to visualize change) and wait for approval.
+Address the assessed pull request comments and annotations one by one.
+Propose a fix as a diff and wait for approval before applying it.
