@@ -78,7 +78,7 @@ PR body must be exactly:
 ```markdown
 Jira: ABC-123
 
-## WHY - Problem statement
+## Why - Problem statement
 Explain motivation/problem statement for change.
 
 ## WHAT
@@ -146,18 +146,10 @@ git push
 Create PR with `gh pr create` and `--body-file`.
 Use stdin or file, not inline multi-line shell arg.
 
-Example:
+Set `$base`, `$title`, and `$body` to the approved values.
 
 ```sh
-gh pr create --base "$base" --title "$title" --body-file - <<'EOF'
-Jira: ABC-123
-
-## WHY
-...
-
-## WHAT
-...
-EOF
+printf '%s\n' "$body" | gh pr create --base "$base" --title "$title" --body-file -
 ```
 
 Return PR URL.
