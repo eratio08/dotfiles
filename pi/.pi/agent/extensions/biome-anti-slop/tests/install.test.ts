@@ -35,14 +35,14 @@ test('should accept Biome versions at or above the minimum given a target config
     }
 
     for (const [version, supported] of [
-      ['2.6.3', false],
-      ['2.6.4-rc.1', false],
-      ['2.6.5-rc.01', false],
-      ['02.6.4', false],
-      ['2.6.4', true],
-      ['2.6.4+build.1', true],
-      ['2.6.5-rc.1', true],
-      ['2.6.5', true],
+      ['2.6.8', false],
+      ['2.6.9-rc.1', false],
+      ['2.6.10-rc.01', false],
+      ['02.6.9', false],
+      ['2.6.9', true],
+      ['2.6.9+build.1', true],
+      ['2.6.10-rc.1', true],
+      ['2.6.10', true],
       ['2.10.0', true],
       ['3.0.0', true],
       ['invalid', false],
@@ -52,10 +52,10 @@ test('should accept Biome versions at or above the minimum given a target config
       await writeFile(join(project, 'node_modules/@biomejs/biome/package.json'), JSON.stringify({ version }))
       await extension.invokeCommand('anti-slop-install', '', context)
       expect(inspected).toBe(supported)
-      expect(notification).toContain(supported ? 'No files changed.' : 'Biome 2.6.4')
+      expect(notification).toContain(supported ? 'No files changed.' : 'Biome 2.6.9')
     }
 
-    await writeFile(join(project, 'node_modules/@biomejs/biome/package.json'), '{"version":"2.6.5"}')
+    await writeFile(join(project, 'node_modules/@biomejs/biome/package.json'), '{"version":"2.6.9"}')
     await rm(join(project, 'node_modules/.bin/biome'))
     await extension.invokeCommand('anti-slop-install', '', context)
     expect(notification).toContain('The target Biome executable is unavailable.')
@@ -366,12 +366,12 @@ test('should install approved rules given a simple repository', async () => {
     expect(spawnSync('git', ['init', '-q', missing]).status).toBe(0)
     context.cwd = missing
     await extension.invokeCommand('anti-slop-install', '', context)
-    expect(notification).toContain('Biome 2.6.4 or newer is not installed')
+    expect(notification).toContain('Biome 2.6.9 or newer is not installed')
     await expect(readFile(join(missing, 'biome.json'))).rejects.toThrow()
     await mkdir(join(missing, 'node_modules/@biomejs/biome'), { recursive: true })
     await writeFile(join(missing, 'node_modules/@biomejs/biome/package.json'), '{"version":"2.5.0"}')
     await extension.invokeCommand('anti-slop-install', '', context)
-    expect(notification).toContain('Biome 2.6.4 or newer is required')
+    expect(notification).toContain('Biome 2.6.9 or newer is required')
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

@@ -5,8 +5,8 @@ The repository owns the installed rules and runs them without Pi.
 The port is not a complete replacement for anti-slop.
 The rule results and known gaps are in `assets/anti-slop/UPSTREAM.md`.
 
-The extension requires Biome `2.6.4` or newer.
-The port was tested with Biome `2.6.4` and `2.6.9`.
+The extension requires Biome `2.6.9` or newer.
+The port was tested with Biome `2.6.9`.
 It does not install or upgrade Biome.
 The target also needs compatible `@biomejs/runtime` declarations if its TypeScript check includes the installed plugin source.
 
@@ -70,7 +70,7 @@ If configuration inheritance prevents a safe review, remove also stops.
 ## Rule gaps
 
 The port does not implement `require-readable-spacing` or `require-safety-comment-for-type-assertion`.
-Biome `2.6.4` does not suppress JavaScript plugin diagnostics with the tested named suppression.
+Biome `2.6.9` does not suppress JavaScript plugin diagnostics with the tested named suppression.
 The port does not support per-rule severity configuration or fixes.
 The installed `UPSTREAM.md` lists the other rule limits.
 

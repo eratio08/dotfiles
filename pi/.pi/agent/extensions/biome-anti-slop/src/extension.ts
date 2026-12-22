@@ -225,7 +225,7 @@ function isSupportedBiomeVersion(version: string): boolean {
   if (!components.every(Number.isSafeInteger)) return false
 
   const [major = 0, minor = 0, patch = 0] = components
-  const comparison = major - 2 || minor - 6 || patch - 4
+  const comparison = major - 2 || minor - 6 || patch - 9
 
   return comparison > 0 || (comparison === 0 && match[4] === undefined)
 }
@@ -307,8 +307,8 @@ async function inspectBiomeConfiguration(
     break
   }
   const supportedVersion = isSupportedBiomeVersion(version)
-  if (!version) issues.push('Biome 2.6.4 or newer is not installed in the target or workspace.')
-  if (version && !supportedVersion) issues.push(`Biome 2.6.4 or newer is required; found ${version}.`)
+  if (!version) issues.push('Biome 2.6.9 or newer is not installed in the target or workspace.')
+  if (version && !supportedVersion) issues.push(`Biome 2.6.9 or newer is required; found ${version}.`)
   if (supportedVersion) {
     try {
       await access(biomeBinary, constants.X_OK)
@@ -444,8 +444,8 @@ async function inspectBiomeAntiSlop(
     'Biome noAccumulatingSpread can duplicate the reducer copy and spread diagnostics.',
     'The accumulating-spread companion covers selected Oxc examples; identical argument text and multiple writes can differ from Oxc.',
     'no-widen-then-assert skips ambiguous repeated source text because the Biome JavaScript AST exposes no source offsets.',
-    'Biome 2.6.4 supports lint/plugin suppression, but the tested named suppression does not suppress JavaScript plugins.',
-    'Biome 2.6.4 omits initial leading comments from the JavaScript plugin AST, so the safety-comment rule is not installed.',
+    'Biome 2.6.9 supports lint/plugin suppression, but the tested named suppression does not suppress JavaScript plugins.',
+    'Biome 2.6.9 omits initial leading comments from the JavaScript plugin AST, so the safety-comment rule is not installed.',
     'Targets that rely on a parent configuration without a local configuration require manual review.',
     'Projects that typecheck vendored assets need compatible @biomejs/runtime declarations; dependency changes are not automatic.',
     'Installed rules run through Biome without Pi.',
