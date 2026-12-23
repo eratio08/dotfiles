@@ -7,6 +7,11 @@ return {
     local ocaml_icon, ocaml_color = devicons.get_icon_color('ml', 'ocaml')
     local go_icon, go_color = devicons.get_icon_color('go', 'go')
     devicons.set_icon({
+      blood = {
+        icon = '',
+        color = '#c0392b',
+        name = 'blood',
+      },
       mlx = {
         icon = ocaml_icon,
         color = ocaml_color,

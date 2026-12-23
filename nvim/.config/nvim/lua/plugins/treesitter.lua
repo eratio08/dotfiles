@@ -19,6 +19,18 @@ return {
       if has_indent_query then vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
     end
 
+    vim.api.nvim_create_autocmd('User', {
+      pattern = 'TSUpdate',
+      callback = function ()
+        require('nvim-treesitter.parsers').blood = {
+          install_info = {
+            url = 'https://github.com/anomalyco/tree-sitter-blood',
+            queries = 'queries',
+          },
+        }
+      end,
+    })
+
     local available_parsers = require('nvim-treesitter').get_available()
     vim.api.nvim_create_autocmd('FileType', {
       callback = function (args)
