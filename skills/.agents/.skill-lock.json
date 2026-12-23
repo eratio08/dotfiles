@@ -3,10 +3,34 @@
     "findSkillsPrompt": true
   },
   "lastSelectedAgents": [
+    "amp",
+    "cline",
+    "codex",
+    "cursor",
+    "droid",
+    "fx",
+    "gemini-cli",
+    "github-copilot",
+    "goose",
+    "kilo",
+    "kimi-code-cli",
     "opencode",
-    "pi"
+    "pi",
+    "warp",
+    "zed",
+    "zencoder"
   ],
   "skills": {
+    "blood": {
+      "commit": "c8cd56a608c76d2269ff8fb8634c0d7fa54376cc",
+      "installedAt": "2026-12-23T07:28:19.496Z",
+      "skillFolderHash": "2420f19e6abea5b69abb332c652fcaade3675dc9",
+      "skillPath": "skills/blood/SKILL.md",
+      "source": "anomalyco/blood",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/anomalyco/blood.git",
+      "updatedAt": "2026-12-23T07:28:19.496Z"
+    },
     "code-review": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "installedAt": "2026-06-19T05:57:31.559Z",

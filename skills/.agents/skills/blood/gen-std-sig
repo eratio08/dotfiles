@@ -1,0 +1,1279 @@
+#!/bin/sh
+# Regenerates the one-line-per-definition indexes for this repo. Both output files are
+# gitignored (intentionally untracked to avoid merge churn) and generated on demand. Run it
+# from anywhere:
+#
+#   sh skills/blood/gen-std-sig        > skills/blood/std.sig   # std/ and its bundles
+#   sh skills/blood/gen-std-sig pkg    > skills/blood/pkg.sig   # the first-party packages
+#
+# One line per public definition, qualified with its active namespace: fn (with from {},
+# needs {}, requires {}, ensures {} and fails {}), struct and enum with their fields collapsed onto
+# the line, impl, layer and bundle, service and trait with their ops qualified by owner
+# (fn std.sys.Process.run ...), const and type. Test and spec files (*_tests.blood, tests.blood,
+# *_spec.blood), package.blood (a manifest, not a module), priv definitions, test blocks, /// docs
+# and @annotations are skipped. Wrapped headers and constant expressions occupy one line, and a
+# multi-line string constant (embedded WGSL, say) prints as = "...".
+# Unknown declarations and malformed emitted signatures go to stderr and make the command fail
+# rather than pass a partial or corrupt index.
+set -eu
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+
+mode="${1:-std}"
+case "$mode" in
+    std) tree="std" ;;
+    pkg) tree="pkg" ;;
+    *) echo "usage: sh skills/blood/gen-std-sig [std|pkg]" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = "pkg" ]; then
+cat <<'HDR'
+# Every public definition in the first-party packages under pkg/ (abi, ansi, audio, audio.sfx, binfmt,
+# brotli, bsqlite, color, config, core (package blood_core), csv, diff, fuzzy, git, gpu,
+# grammar, grpc, http, http.tls, image, image.cabi, kmeans, kv, log, materials, math, math.tex, md,
+# mermaid, motion, noise, objc, parquet, pdf, pg, pool, proto, proto.gen, pty, regex,
+# schedule, shader, sql, sql.pg, sql.sqlite, svg, syntax, tar, terminal, time, timeline,
+# tls, tls.io, toml, tree_sitter, tui, ui, ui.authority, ui.desktop, ui.doc, ui.handoff, ui.inbox,
+# ui.render_plan, ui.terminal, ui.tokens, ui.web, verify, vt, walk, watch, xml, zip),
+# one line each, qualified by its namespace. This is an index for rg, not a reference: find a name
+# with rg -i 'WORD' skills/blood/pkg.sig, then read the definition (its /// docs, its attributes)
+# in pkg/ in this repo. Service and trait ops are qualified with their owner's name.
+# priv definitions, test files (*_tests.blood, tests.blood, *_spec.blood) and package.blood are
+# not shown.
+# Regenerate after editing pkg/: sh skills/blood/gen-std-sig pkg > skills/blood/pkg.sig
+HDR
+else
+cat <<'HDR'
+# Every public definition in std/ (bind, cli and ws included; abi lives in pkg/abi), one line each, qualified by its
+# namespace. This is an index for rg, not a reference: find a name with
+# rg -i 'WORD' skills/blood/std.sig, then read the definition (its /// docs, its attributes)
+# in std/ in this repo. Service and trait ops are qualified with their owner's name.
+# priv definitions, std.rt internals and test files are not shown.
+# Regenerate after editing std/: sh skills/blood/gen-std-sig > skills/blood/std.sig
+HDR
+fi
+
+files="$(find "$repo/$tree" \
+    -name '*.blood' ! -name '*_tests.blood' ! -name 'tests.blood' ! -name '*_spec.blood' ! -name 'package.blood' | LC_ALL=C sort)"
+
+awk -f - $files <<'AWK'
+BEGIN {
+    prelude["Box"] = 1; prelude["Show"] = 1; prelude["Map"] = 1; prelude["Set"] = 1
+    prelude["NotFound"] = 1; prelude["Malformed"] = 1; prelude["Eq"] = 1
+    prelude["Ordering"] = 1; prelude["Ord"] = 1; prelude["Hash"] = 1; prelude["Default"] = 1
+    prelude["Option"] = 1; prelude["Result"] = 1; prelude["Vec"] = 1
+    prelude["Portable"] = 1; prelude["Shareable"] = 1; prelude["Copy"] = 1
+    prelude["Clone"] = 1; prelude["Discard"] = 1; prelude["Storable"] = 1
+    prelude["Arena"] = 1; prelude["Shared"] = 1; prelude["Mutex"] = 1
+    prelude["Atomic"] = 1; prelude["Gen"] = 1; prelude["Self"] = 1
+}
+
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+
+function warn(what) {
+    failed = 1
+    printf "gen-std-sig: %s at %s:%d\n", what, FILENAME, FNR > "/dev/stderr"
+}
+
+# If s[i] begins a raw string literal r"..." or r#*"..."#*, return its '#' count (>= 0); else -1.
+function raw_str_open(s, i,    n, j, k, prev) {
+    if (substr(s, i, 1) != "r") return -1
+    if (i > 1) {
+        prev = substr(s, i - 1, 1)
+        if (prev ~ /^[A-Za-z0-9_]$/) return -1
+    }
+    n = length(s)
+    j = i + 1
+    k = 0
+    while (j <= n && substr(s, j, 1) == "#") { k++; j++ }
+    if (j <= n && substr(s, j, 1) == "\"") return k
+    return -1
+}
+
+# Whether s[i] is '"' followed by `hashes` '#' characters.
+function raw_str_close(s, i, hashes,    k) {
+    if (substr(s, i, 1) != "\"") return 0
+    if (i + hashes > length(s)) return 0
+    for (k = 1; k <= hashes; k++) {
+        if (substr(s, i + k, 1) != "#") return 0
+    }
+    return 1
+}
+
+# Length of a char literal '...' starting at s[i], or 0.
+function char_lit_len(s, i) {
+    if (substr(s, i, 1) != "'") return 0
+    if (match(substr(s, i), /^'([^'\\]|\\.)'/)) return RLENGTH
+    return 0
+}
+
+# Strip a trailing // comment outside string, raw-string, and char literals, and trim.
+function strip_comment(s,    i, n, c, in_str, esc, rh, cl, k) {
+    n = length(s); in_str = 0; esc = 0; rh = -1
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") {
+            return trim(substr(s, 1, i - 1))
+        }
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") in_str = 1
+    }
+    return trim(s)
+}
+
+# Scan `s` starting at `start_i` for skip-mode brace balance, respecting strings, raw strings,
+# char literals, and // comments. Updates skip_depth, skip_in_str, skip_raw_hashes. Returns 1
+# when skip_depth reaches 0.
+function skip_scan(s, start_i,    i, n, c, k, cl) {
+    n = length(s)
+    for (i = start_i; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (skip_raw_hashes >= 0) {
+            if (raw_str_close(s, i, skip_raw_hashes)) { i += skip_raw_hashes; skip_raw_hashes = -1 }
+            continue
+        }
+        if (skip_in_str) {
+            if (c == "\\") { i++; continue }
+            if (c == "\"") skip_in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") return 0
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { skip_raw_hashes = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { skip_in_str = 1; continue }
+        if (c == "{") skip_depth++
+        else if (c == "}") {
+            skip_depth--
+            if (skip_depth <= 0) return 1
+        }
+    }
+    return 0
+}
+
+function enter_skip(s, at, target_back) {
+    skip_depth = 0; skip_in_str = 0; skip_raw_hashes = -1
+    if (skip_scan(s, at)) {
+        state = target_back
+    } else {
+        state = "skip"
+        back = target_back
+    }
+}
+
+# Net '(' - ')' outside literals and // comments.
+function paren_depth(s,    i, n, c, d, in_str, esc, rh, k, cl) {
+    n = length(s); d = 0; in_str = 0; esc = 0; rh = -1
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") break
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "(") d++
+        else if (c == ")") d--
+    }
+    return d
+}
+
+# Net '{' - '}' outside literals and // comments.
+function brace_delta(s,    i, n, c, d, in_str, esc, rh, k, cl) {
+    n = length(s); d = 0; in_str = 0; esc = 0; rh = -1
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") break
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "{") d++
+        else if (c == "}") d--
+    }
+    return d
+}
+
+# Consume balanced parens of a (possibly multi-line) @attr(...) call.
+function eat_attr_parens(s,    i, c, in_str, esc) {
+    in_str = 0; esc = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+        } else {
+            if (c == "\"") in_str = 1
+            else if (c == "(") attr_depth++
+            else if (c == ")") {
+                attr_depth--
+                if (attr_depth == 0) return trim(substr(s, i + 1))
+            }
+        }
+    }
+    return ""
+}
+
+# Strip leading annotations (including multi-line ones) without removing pub.
+function strip_only_attrs(s) {
+    if (attr_depth > 0) s = eat_attr_parens(s)
+    while (attr_depth == 0 && s ~ /^@[A-Za-z0-9_.#]/) {
+        sub(/^@[A-Za-z0-9_.#]+/, "", s)
+        if (substr(s, 1, 1) == "(") s = eat_attr_parens(s)
+        s = trim(s)
+    }
+    return s
+}
+
+# Strip leading annotations (including multi-line ones) and the optional pub marker.
+function strip_attrs(s) {
+    s = strip_only_attrs(s)
+    sub(/^pub[ \t]+/, "", s)
+    return s
+}
+
+# s is a completed one-line definition whose tail is " { body }": return the header alone.
+function cut_body(s,    i, c, d, in_str) {
+    d = 0; in_str = 0
+    for (i = length(s); i > 0; i--) {
+        c = substr(s, i, 1)
+        if (c == "\"" && (i == 1 || substr(s, i - 1, 1) != "\\")) in_str = !in_str
+        if (!in_str) {
+            if (c == "}") d++
+            else if (c == "{") {
+                d--
+                if (d == 0) return trim(substr(s, 1, i - 1))
+            }
+        }
+    }
+    return trim(s)
+}
+
+# Offset of the matching '}' for the '{' at text[at], or 0 when unclosed on this line.
+function brace_close_at(text, at,    i, n, c, d, in_str, esc, rh, k, cl) {
+    d = 0; in_str = 0; esc = 0; rh = -1
+    n = length(text)
+    for (i = at; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(text, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "r") {
+            k = raw_str_open(text, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(text, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "{") d++
+        else if (c == "}") {
+            if (d > 0) d--
+            if (d == 0) return i
+        }
+    }
+    return 0
+}
+
+# The offset of the '{' that opens the body of fn text, or 0 while the header is still open.
+# Skips braced clauses (fails/needs/ensures, from outside requires) and braced patterns inside
+# requires/where predicates (e.g. `requires x is Some { .. }`), while recognizing inline single-
+# line bodies after requires/where/ensures.
+function body_brace_at(text,    i, n, c, d, pd, in_str, esc, rh, k, cl, h, ci, after) {
+    d = 0; pd = 0; in_str = 0; esc = 0; rh = -1
+    n = length(text)
+    for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(text, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "r") {
+            k = raw_str_open(text, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(text, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "(" || c == "[") { pd++; continue }
+        if (c == ")" || c == "]") { if (pd > 0) pd--; continue }
+        if (c == "{") {
+            if (pd == 0 && d == 0) {
+                h = trim(substr(text, 1, i - 1))
+                if (h ~ /(^|[ \t])(fails|needs|ensures)$/) { d = 1; continue }
+                if (h ~ /(^|[ \t])from$/ && h !~ /(^|[ \t(])requires[ \t(]/) { d = 1; continue }
+                if (h ~ /(^|[ \t(])(requires|where)[ \t(]/) {
+                    ci = brace_close_at(text, i)
+                    if (ci > 0) {
+                        after = trim(substr(text, ci + 1))
+                        if (after != "") { d = 1; continue }
+                        if (h ~ /(^|[ \t(])is[ \t]+(\.|([A-Za-z_][A-Za-z0-9_]*\.)*)[A-Z][A-Za-z0-9_]*$/) {
+                            d = 1; continue
+                        }
+                    }
+                }
+                return i
+            }
+            d++
+        } else if (c == "}") {
+            if (d > 0) d--
+        }
+    }
+    return 0
+}
+
+function qual_name(name,    root) {
+    if (ns == "") return name
+    if (index(name, ns ".") == 1) return name
+    root = ns; sub(/\..*$/, "", root)
+    if (index(name, root ".") == 1) return name
+    return ns "." name
+}
+
+# Qualify the declared identifier right after keyword prefix pfx in s.
+function qual_after(s, pfx,    rest, name, tail) {
+    if (index(s, pfx) != 1) return s
+    rest = substr(s, length(pfx) + 1)
+    if (match(rest, /^[A-Za-z_][A-Za-z0-9_.#]*/)) {
+        name = substr(rest, RSTART, RLENGTH)
+        tail = substr(rest, RSTART + RLENGTH)
+        return pfx qual_name(name) tail
+    }
+    return s
+}
+
+# Qualify bare package-local uppercase trait and target names in an `impl` header so distinct
+# packages implementing `std.Show for Error` emit distinct qualified signatures.
+function qualify_impl(s,    n, i, j, ad, pd, c, gstr, gp, np, parts, p, pn, pos, for_pos, seg, out) {
+    if (ns == "") return s
+    n = length(s)
+    i = 5
+    while (i <= n && substr(s, i, 1) ~ /[ \t]/) i++
+    delete gp
+    if (i <= n && substr(s, i, 1) == "<") {
+        ad = 0; j = i
+        while (j <= n) {
+            c = substr(s, j, 1)
+            if (c == "<") ad++
+            else if (c == ">") { ad--; if (ad == 0) break }
+            j++
+        }
+        gstr = substr(s, i + 1, j - i - 1)
+        # Collect top-level type parameter names from impl<...>
+        ad = 0; pd = 0; pos = 1
+        for (p = 1; p <= length(gstr) + 1; p++) {
+            c = (p <= length(gstr)) ? substr(gstr, p, 1) : ","
+            if (c == "<") ad++
+            else if (c == ">") { if (ad > 0) ad-- }
+            else if (c == "(" || c == "[") pd++
+            else if (c == ")" || c == "]") { if (pd > 0) pd-- }
+            else if (c == "," && ad == 0 && pd == 0) {
+                pn = trim(substr(gstr, pos, p - pos))
+                if (match(pn, /^[A-Za-z_][A-Za-z0-9_]*/)) {
+                    gp[substr(pn, RSTART, RLENGTH)] = 1
+                }
+                pos = p + 1
+            }
+        }
+        i = j + 1
+        while (i <= n && substr(s, i, 1) ~ /[ \t]/) i++
+    }
+    # Find depth-0 " for " after position i.
+    ad = 0; pd = 0; for_pos = 0
+    for (j = i; j <= n; j++) {
+        c = substr(s, j, 1)
+        if (c == "<") ad++
+        else if (c == ">") { if (ad > 0) ad-- }
+        else if (c == "(" || c == "[" || c == "{") pd++
+        else if (c == ")" || c == "]" || c == "}") { if (pd > 0) pd-- }
+        else if (ad == 0 && pd == 0 && j > i && substr(s, j - 1, 1) ~ /[ \t]/ && substr(s, j, 3) == "for" && j + 3 <= n && substr(s, j + 3, 1) ~ /[ \t]/) {
+            for_pos = j + 3
+            while (for_pos <= n && substr(s, for_pos, 1) ~ /[ \t]/) for_pos++
+            break
+        }
+    }
+    # Qualify target after `for` first (higher offset) so prefix offsets stay valid.
+    out = s
+    if (for_pos > 0) {
+        seg = substr(out, for_pos)
+        if (match(seg, /^[A-Z][A-Za-z0-9_]*/) && substr(seg, RLENGTH + 1, 1) != ".") {
+            pn = substr(seg, 1, RLENGTH)
+            if (!(pn in prelude) && !(pn in gp)) {
+                out = substr(out, 1, for_pos - 1) qual_name(pn) substr(out, for_pos + RLENGTH)
+            }
+        }
+    }
+    # Qualify leading trait/type right after `impl` / `impl<...>`.
+    seg = substr(out, i)
+    if (match(seg, /^[A-Z][A-Za-z0-9_]*/) && substr(seg, RLENGTH + 1, 1) != ".") {
+        pn = substr(seg, 1, RLENGTH)
+        if (!(pn in prelude) && !(pn in gp)) {
+            out = substr(out, 1, i - 1) qual_name(pn) substr(out, i + RLENGTH)
+        }
+    }
+    return out
+}
+
+function qualify_decl(s, k) {
+    if (k == "fn") return qual_after(s, "fn ")
+    if (k == "struct") return qual_after(s, "struct ")
+    if (k == "enum") return qual_after(s, "enum ")
+    if (k == "const") return qual_after(s, "const ")
+    if (k == "type") return qual_after(s, "type ")
+    if (k == "trait") return qual_after(s, "trait ")
+    if (k == "layer") return qual_after(s, "layer ")
+    if (k == "bundle") return qual_after(s, "bundle ")
+    if (k == "service") {
+        if (s ~ /^extern[ \t]+service[ \t]+/) {
+            sub(/^extern[ \t]+service[ \t]+/, "extern service ", s)
+            return qual_after(s, "extern service ")
+        }
+        return qual_after(s, "service ")
+    }
+    return s
+}
+
+# Extract the qualified service or trait name from its header (dropping modifiers, generics, default ...).
+function extract_owner(h,    o) {
+    o = h
+    sub(/^(shareable[ \t]+)?(extern[ \t]+)?service[ \t]+/, "", o)
+    sub(/^trait[ \t]+/, "", o)
+    if (match(o, /^[A-Za-z_][A-Za-z0-9_.#]*/)) return substr(o, RSTART, RLENGTH)
+    return o
+}
+
+# Strip unnecessary `.r#` member escaping after `.` (keeping only `.r#mut` and `.r#move`),
+# matching `compiler/print/print.blood` `escape_path`.
+function normalize_rhash(s,    i, n, c, in_str, esc, rh, k, cl, out, rest, seg) {
+    if (index(s, ".r#") == 0) return s
+    n = length(s); in_str = 0; esc = 0; rh = -1; out = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { out = out substr(s, i, rh + 1); i += rh; rh = -1 }
+            else out = out c
+            continue
+        }
+        if (in_str) {
+            out = out c
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; out = out substr(s, i, k + 2); i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { out = out substr(s, i, cl); i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; out = out c; continue }
+        if (c == "." && substr(s, i, 3) == ".r#") {
+            rest = substr(s, i + 3)
+            if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*/)) {
+                seg = substr(rest, 1, RLENGTH)
+                if (seg != "mut" && seg != "move") {
+                    out = out "."
+                    i += 2
+                    continue
+                }
+            }
+        }
+        out = out c
+    }
+    return out
+}
+
+# Format pipe closure parameter list `inner` into canonical Blood arrow parameter syntax.
+function fmt_closure_params(inner,    i, n, c, pd, ad, bd, in_str, esc, commas) {
+    inner = trim(inner)
+    if (inner == "") return "()"
+    n = length(inner); pd = 0; ad = 0; bd = 0; in_str = 0; esc = 0; commas = 0
+    for (i = 1; i <= n; i++) {
+        c = substr(inner, i, 1)
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "(" || c == "[") pd++
+        else if (c == ")" || c == "]") { if (pd > 0) pd-- }
+        else if (c == "<") ad++
+        else if (c == ">") { if (ad > 0) ad-- }
+        else if (c == "{") bd++
+        else if (c == "}") { if (bd > 0) bd-- }
+        else if (c == "," && pd == 0 && ad == 0 && bd == 0) commas++
+    }
+    if (commas > 0) return "(" inner ")"
+    if (inner ~ /^(mut|move)[ \t]/ || substr(inner, 1, 1) == "(" || index(inner, "->") > 0 || index(inner, ":") > 0) {
+        return "(" inner ")"
+    }
+    return inner
+}
+
+# Offset where closure-type normalization stops in `s` (before const `=`, or before top-level
+# `requires`/`where`/`ensures` clauses where `|`/`||` are expression operators).
+function closure_scan_limit(s,    i, n, c, pd, bd, in_str, esc, rh, k, cl, is_const, w) {
+    n = length(s); pd = 0; bd = 0; in_str = 0; esc = 0; rh = -1
+    is_const = (s ~ /^const[ \t]/)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "(" || c == "[") { pd++; continue }
+        if (c == ")" || c == "]") { if (pd > 0) pd--; continue }
+        if (c == "{") { bd++; continue }
+        if (c == "}") { if (bd > 0) bd--; continue }
+        if (pd == 0 && bd == 0) {
+            if (is_const && c == "=") return i - 1
+            if (i > 1 && substr(s, i - 1, 1) ~ /[ \t)]/) {
+                if (substr(s, i, 8) == "requires" && (i + 8 > n || substr(s, i + 8, 1) ~ /[ \t(]/)) return i - 1
+                if (substr(s, i, 5) == "where" && (i + 5 > n || substr(s, i + 5, 1) ~ /[ \t(]/)) return i - 1
+                if (substr(s, i, 7) == "ensures" && (i + 7 > n || substr(s, i + 7, 1) ~ /[ \t({]/)) return i - 1
+            }
+        }
+    }
+    return n
+}
+
+# Whether character at end of prefix `pre` (trimmed) is ':' (bare closure type without `->`).
+function ends_colon(pre) {
+    pre = trim(pre)
+    return (length(pre) > 0 && substr(pre, length(pre), 1) == ":")
+}
+
+# Whether text starting at `after` ends a bare closure type (comma, closing delim, clause, or EOS).
+function bare_closure_follow(after) {
+    after = trim(after)
+    if (after == "") return 1
+    if (substr(after, 1, 1) ~ /^[,)>]$/) return 1
+    if (after ~ /^(from|fails)[ \t{]/) return 1
+    return 0
+}
+
+# Rewrite legacy pipe closure types (`|| -> R`, `|T| -> R`, `|move A, move B| -> R`, and
+# bare `: |mut T|` with implicit `-> ()`) to canonical Blood arrow closure types.
+function normalize_closures(s,    pass, lim, pre, tail, i, n, c, in_str, esc, rh, k, cl, j, pd, ad, bd, ok, inner, after, repl, changed, p2) {
+    if (index(s, "|") == 0) return s
+    for (pass = 1; pass <= 16; pass++) {
+        lim = closure_scan_limit(s)
+        pre = substr(s, 1, lim)
+        tail = substr(s, lim + 1)
+        n = length(pre); in_str = 0; esc = 0; rh = -1; changed = 0
+        for (i = 1; i <= n; i++) {
+            c = substr(pre, i, 1)
+            if (rh >= 0) {
+                if (raw_str_close(pre, i, rh)) { i += rh; rh = -1 }
+                continue
+            }
+            if (in_str) {
+                if (esc) esc = 0
+                else if (c == "\\") esc = 1
+                else if (c == "\"") in_str = 0
+                continue
+            }
+            if (c == "r") {
+                k = raw_str_open(pre, i)
+                if (k >= 0) { rh = k; i += k + 1; continue }
+            }
+            if (c == "'") {
+                cl = char_lit_len(pre, i)
+                if (cl > 0) { i += cl - 1; continue }
+            }
+            if (c == "\"") { in_str = 1; continue }
+            if (c == "|") {
+                # Zero-arg `||`
+                if (i < n && substr(pre, i + 1, 1) == "|") {
+                    after = trim(substr(pre, i + 2))
+                    if (substr(after, 1, 2) == "->") {
+                        pre = substr(pre, 1, i - 1) "()" substr(pre, i + 2)
+                        changed = 1; break
+                    }
+                    if (ends_colon(substr(pre, 1, i - 1)) && bare_closure_follow(after)) {
+                        pre = substr(pre, 1, i - 1) "() -> ()" substr(pre, i + 2)
+                        changed = 1; break
+                    }
+                    i++
+                    continue
+                }
+                # Single `|...|`
+                pd = 0; ad = 0; bd = 0; ok = 0
+                for (j = i + 1; j <= n; j++) {
+                    p2 = substr(pre, j, 1)
+                    if (p2 == "(" || p2 == "[") pd++
+                    else if (p2 == ")" || p2 == "]") { if (pd == 0) break; pd-- }
+                    else if (p2 == "<") ad++
+                    else if (p2 == ">") {
+                        if (j > 1 && substr(pre, j - 1, 1) == "-") continue
+                        if (ad == 0) break
+                        ad--
+                    }
+                    else if (p2 == "{") bd++
+                    else if (p2 == "}") { if (bd == 0) break; bd-- }
+                    else if (p2 == ";" || p2 == "=") break
+                    else if (p2 == "|" && pd == 0 && ad == 0 && bd == 0) {
+                        ok = 1; break
+                    }
+                }
+                if (ok) {
+                    inner = substr(pre, i + 1, j - i - 1)
+                    after = trim(substr(pre, j + 1))
+                    if (substr(after, 1, 2) == "->") {
+                        repl = fmt_closure_params(inner)
+                        pre = substr(pre, 1, i - 1) repl substr(pre, j + 1)
+                        changed = 1; break
+                    }
+                    if (ends_colon(substr(pre, 1, i - 1)) && trim(inner) != "" && bare_closure_follow(after)) {
+                        repl = fmt_closure_params(inner) " -> ()"
+                        pre = substr(pre, 1, i - 1) repl substr(pre, j + 1)
+                        changed = 1; break
+                    }
+                }
+            }
+        }
+        s = pre tail
+        if (!changed) break
+    }
+    return s
+}
+
+# Validate an emitted signature line so malformed truncation, body leakage, doubled `default`
+# owner prefixes, stale `.r#` escaping, or legacy pipe closure types fail closed.
+function validate_sig(line,    i, n, c, pd, sd, bd, in_str, esc, rh, k, cl, code, is_struct_enum, head, lim, pref) {
+    n = length(line); pd = 0; sd = 0; bd = 0; in_str = 0; esc = 0; rh = -1; code = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(line, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(line, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "r") {
+            k = raw_str_open(line, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(line, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        code = code c
+        if (c == "(") pd++
+        else if (c == ")") { pd--; if (pd < 0) { warn("unbalanced ')' in emitted signature: " line); return } }
+        else if (c == "[") sd++
+        else if (c == "]") { sd--; if (sd < 0) { warn("unbalanced ']' in emitted signature: " line); return } }
+        else if (c == "{") bd++
+        else if (c == "}") { bd--; if (bd < 0) { warn("unbalanced '}' in emitted signature: " line); return } }
+    }
+    if (in_str || rh >= 0 || pd != 0 || sd != 0 || bd != 0) {
+        warn("unbalanced delimiters in emitted signature: " line); return
+    }
+    if (index(code, "{{") > 0) {
+        warn("malformed '{{' in emitted signature: " line); return
+    }
+    is_struct_enum = (line ~ /^(linear[ \t]+)?(shareable[ \t]+)?(struct|enum)[ \t]/)
+    if (!is_struct_enum && code ~ /[ \t]pub[ \t]+(fn|struct|enum|const|type|service|trait|layer|bundle|shareable|linear)[ \t]/) {
+        warn("merged declaration in emitted signature: " line); return
+    }
+    if (line ~ /^fn[ \t]/) {
+        head = code
+        sub(/[(<].*$/, "", head)
+        if (head ~ /[ \t]default[ \t]/) {
+            warn("malformed service default in fn name: " line); return
+        }
+    }
+    if (code ~ /\.r#(mut|move)([^A-Za-z0-9_]|$)/) {
+        # allowed; check if any OTHER .r# remains
+        pref = code
+        gsub(/\.r#(mut|move)([^A-Za-z0-9_]|$)/, "", pref)
+        if (pref ~ /\.r#[A-Za-z_]/) {
+            warn("unnormalized .r# escape in emitted signature: " line); return
+        }
+    } else if (code ~ /\.r#[A-Za-z_]/) {
+        warn("unnormalized .r# escape in emitted signature: " line); return
+    }
+    lim = closure_scan_limit(line)
+    pref = substr(line, 1, lim)
+    if (pref ~ /\|\|[ \t]*->/ || pref ~ /\|[^|]+\|[ \t]*->/) {
+        warn("legacy pipe closure type in emitted signature: " line); return
+    }
+}
+
+function print_or(text) {
+    if (!emit) return
+    text = trim(text)
+    if (text == "") return
+    if (text ~ /^impl([ \t<({]|$)/) {
+        text = qualify_impl(text)
+        if (ns == "std.rt" || ns ~ /^std\.rt\./ || text ~ /[ \t]for[ \t]+std\.rt\./) return
+    }
+    text = normalize_rhash(text)
+    text = normalize_closures(text)
+    validate_sig(text)
+    if (text in seen) return
+    seen[text] = 1
+    print text
+}
+
+function qual_op(owner_name, op_rest) {
+    if (index(op_rest, owner_name ".") == 1) return "fn " op_rest
+    return "fn " owner_name "." op_rest
+}
+
+# Emit a single-line "trait Foo { fn bar(...) -> T }" or "service Foo { fn bar(...) }"
+function emit_inline_iface(text,    hdr, body, op, i, n, parts) {
+    i = index(text, "{")
+    hdr = trim(substr(text, 1, i - 1))
+    body = trim(substr(text, i + 1))
+    sub(/}[ \t]*$/, "", body)
+    body = trim(body)
+    print_or(hdr)
+    owner = extract_owner(hdr)
+    if (body == "") return
+    n = split(body, parts, /;/)
+    for (i = 1; i <= n; i++) {
+        op = trim(parts[i])
+        if (op == "") continue
+        op = strip_attrs(op)
+        if (op ~ /^(priv[ \t]+)?fn[ \t]/) {
+            if (op ~ /^priv[ \t]/) continue
+            print_or(qual_op(owner, substr(op, 4)))
+        }
+    }
+}
+
+# Opening minus closing '[' outside strings, raw strings, char literals, and // comments.
+function array_delta(s,    i, n, c, d, in_str, esc, rh, k, cl) {
+    n = length(s); d = 0; in_str = 0; esc = 0; rh = -1
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") break
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { in_str = 1; continue }
+        if (c == "[") d++
+        else if (c == "]") d--
+    }
+    return d
+}
+
+# Scan one line of a multi-line const array/call initializer, carrying string and raw-string
+# state across lines (arr_in_str, arr_raw_hashes) and updating array_depth. Returns 1 when
+# array_depth <= 0 outside any open string literal.
+function arr_scan(s,    i, n, c, k, cl) {
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (arr_raw_hashes >= 0) {
+            if (raw_str_close(s, i, arr_raw_hashes)) { i += arr_raw_hashes; arr_raw_hashes = -1 }
+            continue
+        }
+        if (arr_in_str) {
+            if (c == "\\") { i++; continue }
+            if (c == "\"") arr_in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") break
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { arr_raw_hashes = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") { arr_in_str = 1; continue }
+        if (c == "[" || c == "(") array_depth++
+        else if (c == "]" || c == ")") array_depth--
+    }
+    return (array_depth <= 0 && !arr_in_str && arr_raw_hashes < 0)
+}
+
+# Whether s ends inside a "..." or raw r#*"..."#* string literal (a multi-line string constant).
+# Sets str_raw_hashes (-1 for regular string, >= 0 for raw string).
+function str_open(s,    i, n, c, in_str, esc, rh, k, cl) {
+    n = length(s); in_str = 0; esc = 0; rh = -1
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") break
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") in_str = 1
+    }
+    if (rh >= 0) { str_raw_hashes = rh; return 1 }
+    if (in_str) { str_raw_hashes = -1; return 1 }
+    return 0
+}
+
+# Whether a line inside an open string literal (regular or raw) closes it.
+function str_closes(s,    i, n, c, in_str, esc, rh, k, cl) {
+    n = length(s)
+    if (str_raw_hashes >= 0) {
+        rh = str_raw_hashes; in_str = 0
+    } else {
+        rh = -1; in_str = 1
+    }
+    esc = 0
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (rh >= 0) {
+            if (raw_str_close(s, i, rh)) { i += rh; rh = -1 }
+            continue
+        }
+        if (in_str) {
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c == "\"") in_str = 0
+            continue
+        }
+        if (c == "/" && i < n && substr(s, i + 1, 1) == "/") { str_raw_hashes = -1; return 1 }
+        if (c == "r") {
+            k = raw_str_open(s, i)
+            if (k >= 0) { rh = k; i += k + 1; continue }
+        }
+        if (c == "'") {
+            cl = char_lit_len(s, i)
+            if (cl > 0) { i += cl - 1; continue }
+        }
+        if (c == "\"") in_str = 1
+    }
+    if (rh >= 0) { str_raw_hashes = rh; return 0 }
+    if (in_str) { str_raw_hashes = -1; return 0 }
+    str_raw_hashes = -1
+    return 1
+}
+
+# Resolve lookahead before changing the namespace, including between input files.
+function finish_file() {
+    if (state == "const") print_or(buf)
+    else if (state == "maybe") print_or(cut_body(pending))
+    else if (state == "opmaybe") print_or(cut_body(obuf))
+    else if (state == "svcjoin") print_or(obuf)
+    else if (state == "hdr") print_or(cut_body(buf))
+    else if (state == "skip_str") { failed = 1; printf "gen-std-sig: unterminated multi-line string constant in %s\n", str_file > "/dev/stderr" }
+}
+
+FNR == 1 {
+    finish_file()
+    state = "top"; ns = ""; obuf = ""; pending = ""; chdr = ""; cbuf = ""; cdepth = 0
+    attr_depth = 0; svc_emit = 1; skip_depth = 0; skip_in_str = 0; skip_raw_hashes = -1; str_raw_hashes = -1
+    array_depth = 0; arr_in_str = 0; arr_raw_hashes = -1
+}
+{
+    raw = $0
+    sub(/\r$/, "", raw)
+
+    # The body of a multi-line string constant is text, never a definition.
+    if (state == "skip_str") { if (str_closes(raw)) state = "top"; next }
+
+    # Body-skipping tracks nested braces, strings, raw strings, char literals, and // comments.
+    if (state == "skip") { if (skip_scan(raw, 1)) state = back; next }
+
+    # Multi-line array/call const skipping carries string and raw-string state across lines.
+    if (state == "skip_arr") { if (arr_scan(raw)) state = "top"; next }
+
+    t = trim(raw)
+    if (t ~ /^\/\//) next
+
+    # A semicolon is optional. Keep the previous expression only if this line extends it.
+    if (state == "const") {
+        if (t == "") next
+        tc = strip_comment(t)
+        if (tc == "") next
+        if (tc ~ /^[-+*\/%|&^<>)]/ || buf ~ /[-+*\/%|&^<>=,(]$/) {
+            feed(buf " " tc)
+            next
+        }
+        print_or(buf)
+        state = "top"
+    }
+
+    # Flush a pending headerless service/trait op before closing brace, next op, or @attr
+    # (only when parameter parens are balanced, so @ptr param annotations stay inside the op).
+    if (state == "svcjoin") {
+        if (raw ~ /^\}/ || (paren_depth(obuf) == 0 && (t ~ /^@/ || t ~ /^((pub|priv)[ \t]+)?fn[ \t]/))) {
+            print_or(obuf)
+            obuf = ""
+            state = "svc"
+        }
+    }
+
+    # A fresh line ending in `}` looks like a one-line definition, but a header may continue
+    # with a requires/where/ensures/needs/from/fails clause on the next line before its body `{`.
+    if (state == "maybe") {
+        if (t ~ /^(requires|where|ensures|needs|from|fails)[ \t({]/) {
+            buf = pending " " strip_comment(t)
+            pending = ""
+            state = "hdr"
+            next
+        }
+        print_or(cut_body(pending))
+        pending = ""
+        state = "top"
+    }
+    if (state == "opmaybe") {
+        if (t ~ /^(requires|where|ensures|needs|from|fails)[ \t({]/) {
+            obuf = obuf " " strip_comment(t)
+            state = "svcjoin"
+            next
+        }
+        print_or(cut_body(obuf))
+        obuf = ""
+        state = "svc"
+    }
+
+    if (state == "top" || state == "svc") {
+        t = strip_attrs(t)
+        if (t == "") next
+    } else if (state == "collect") {
+        t = strip_comment(t)
+        t = strip_only_attrs(t)
+        if (t == "") next
+    } else if (state == "hdr" || state == "svcjoin") {
+        if (t ~ /^@/) {
+            cur_pd = (state == "hdr") ? paren_depth(buf) : paren_depth(obuf)
+            if (cur_pd == 0) next
+        }
+    } else if (t ~ /^@/) {
+        next
+    }
+
+    if (state == "top") {
+        if (t == "") next
+        tc = strip_comment(t)
+        if (tc == "") next
+        if (tc ~ /^namespace[ \t]+/) {
+            ns = tc
+            sub(/^namespace[ \t]+/, "", ns)
+            sub(/;$/, "", ns)
+            ns = trim(ns)
+            next
+        }
+        if (tc ~ /^test[ \t]/) {
+            h = index(tc, "{")
+            if (h > 0) enter_skip(tc, h, "top")
+            else { skip_depth = 1; skip_in_str = 0; skip_raw_hashes = -1; state = "skip"; back = "top" }
+            next
+        }
+
+        emit = 1; mod = ""
+        s = t
+        if (s ~ /^priv[ \t]/) { emit = 0; sub(/^priv[ \t]+/, "", s) }
+        if (s ~ /^linear[ \t]/) { mod = "linear "; sub(/^linear[ \t]+/, "", s) }
+        if (s ~ /^shareable[ \t]/) { mod = mod "shareable "; sub(/^shareable[ \t]+/, "", s) }
+
+        if (s ~ /^fn[ \t]/) kind = "fn"
+        else if (s ~ /^struct[ \t]/) kind = "struct"
+        else if (s ~ /^enum[ \t]/) kind = "enum"
+        else if (s ~ /^const[ \t]/) kind = "const"
+        else if (s ~ /^type[ \t]/) kind = "type"
+        else if (s ~ /^service[ \t]/) kind = "service"
+        else if (s ~ /^extern[ \t]+service[ \t]/) kind = "service"
+        else if (s ~ /^trait[ \t]/) kind = "trait"
+        else if (s ~ /^layer[ \t]/) kind = "layer"
+        else if (s ~ /^bundle[ \t]/) kind = "bundle"
+        else if (s ~ /^impl([ \t<({]|$)/) kind = "impl"
+        else { warn("unmatched line: " trim(raw)); next }
+
+        s = qualify_decl(s, kind)
+        if (s ~ /^(extern[ \t]+)?(fn|struct|enum|const|type|trait|layer|bundle|service)[ \t]+std\.rt\./ || (kind == "impl" && (ns == "std.rt" || ns ~ /^std\.rt\./ || s ~ /[ \t]for[ \t]+std\.rt\./))) {
+            emit = 0
+        }
+        buf = mod s
+        state = "hdr"
+        fresh = 1
+        feed(buf)
+        next
+    }
+
+    if (state == "hdr") { fresh = 0; feed(buf " " t); next }
+
+    if (state == "collect") {
+        cdepth += brace_delta(t)
+        if (cdepth <= 0) {
+            sub(/\}[ \t]*;?$/, "", t)
+            t = trim(t)
+            if (t != "") cbuf = cbuf " " t
+            cb = trim(cbuf); sub(/,$/, "", cb)
+            if (cb == "") print_or(chdr " {}")
+            else print_or(chdr " { " cb " }")
+            chdr = ""; cbuf = ""; cdepth = 0
+            state = "top"
+        } else {
+            cbuf = cbuf " " t
+        }
+        next
+    }
+
+    if (state == "svc") {
+        if (raw ~ /^\}/) { state = "top"; next }
+        if (t ~ /^(priv[ \t]+)?fn[ \t]/) {
+            op = strip_comment(t)
+            if (op ~ /^priv[ \t]/) { emit = 0; sub(/^priv[ \t]+/, "", op) } else emit = svc_emit
+            obuf = qual_op(owner, substr(op, 4))
+            fresh = 1
+            opfeed(obuf)
+            next
+        }
+        if (t != "") warn("unmatched in service body: " t)
+        next
+    }
+
+    if (state == "svcjoin") { fresh = 0; opfeed(obuf " " strip_comment(t)); next }
+
+    warn("unmatched state " state ": " t)
+}
+
+function feed(text,    h, eq, rhs) {
+    if (kind != "const") text = strip_comment(text)
+    sub(/\( /, "(", text); sub(/, \)/, ",)", text)
+    if (kind == "fn") {
+        h = body_brace_at(text)
+        if (h > 0) {
+            print_or(trim(substr(text, 1, h - 1)))
+            enter_skip(text, h, "top")
+            return
+        }
+        if (text ~ /\{$/) { buf = text; return }
+    }
+    if (kind == "const") {
+        eq = index(text, "=")
+        if (eq > 0) {
+            rhs = substr(text, eq + 1)
+            if (array_delta(rhs) > 0) {
+                sub(/[ \t]*=.*$/, "", text)
+                print_or(text)
+                array_depth = 0; arr_in_str = 0; arr_raw_hashes = -1
+                if (arr_scan(rhs)) state = "top"
+                else state = "skip_arr"
+                return
+            }
+        }
+        if (str_open(text)) {
+            sub(/[ \t]*=.*$/, "", text)
+            print_or(text " = \"...\"")
+            state = "skip_str"; str_file = FILENAME ":" FNR
+            return
+        }
+        text = strip_comment(text)
+        eq = index(text, "=")
+        if (text ~ /;$/) { sub(/;$/, "", text); print_or(text); state = "top"; return }
+        if (text ~ /=.*\{$/) {
+            h = length(text)
+            sub(/[ \t]*\{$/, " { ... }", text)
+            print_or(text)
+            skip_depth = 1; skip_in_str = 0; skip_raw_hashes = -1
+            state = "skip"; back = "top"
+            return
+        }
+        buf = text
+        if (eq > 0) state = "const"
+        return
+    }
+    if (kind == "type") {
+        sub(/;$/, "", text)
+        print_or(text)
+        state = "top"
+        return
+    }
+    if ((kind == "layer" || kind == "bundle") && text ~ /=[ \t]*\{/) {
+        if (text ~ /\}[ \t]*;?$/) {
+            sub(/[ \t]*;$/, "", text)
+            print_or(text)
+            state = "top"
+            return
+        }
+        if (text ~ /\{$/) {
+            h = text; sub(/[ \t]*\{$/, "", h)
+            chdr = h; cbuf = ""; cdepth = 1
+            state = "collect"
+            return
+        }
+    }
+    if (kind == "fn" && text ~ /=[ \t]*@intrinsic\(/) {
+        sub(/;$/, "", text)
+        print_or(text)
+        state = "top"
+        return
+    }
+    if (text ~ /;$/) { sub(/;$/, "", text); print_or(text); state = "top"; return }
+    if (text ~ /\{$/) { buf = text; header_done(); return }
+    if (fresh && text ~ /\}$/) {
+        if (kind == "struct" || kind == "enum") print_or(text)
+        else if (kind == "service" || kind == "trait") emit_inline_iface(text)
+        else { pending = text; state = "maybe"; return }
+        state = "top"; return
+    }
+    buf = text
+}
+
+function opfeed(text,    h) {
+    sub(/\( /, "(", text); sub(/, \)/, ",)", text)
+    if (text ~ /;$/) { sub(/[ \t]*;$/, "", text); print_or(text); obuf = ""; state = "svc"; return }
+    h = body_brace_at(text)
+    if (h > 0) {
+        print_or(trim(substr(text, 1, h - 1)))
+        obuf = ""
+        enter_skip(text, h, "svc")
+        return
+    }
+    if (text ~ /=[ \t]*"[^"]*"$/) { print_or(text); obuf = ""; state = "svc"; return }
+    if (fresh && text ~ /\}$/ && text !~ /(fails|needs|from|ensures)[ \t]*\{[^{}]*\}$/) {
+        obuf = text; state = "opmaybe"; return
+    }
+    obuf = text
+    state = "svcjoin"
+}
+
+function header_done(    h) {
+    if (kind == "struct" || kind == "enum") {
+        h = buf; sub(/[ \t]*\{$/, "", h)
+        chdr = h; cbuf = ""; cdepth = 1
+        state = "collect"
+        return
+    }
+    if (kind == "service" || kind == "trait") {
+        h = buf; sub(/[ \t]*\{$/, "", h)
+        print_or(h)
+        owner = extract_owner(h)
+        svc_emit = emit
+        state = "svc"
+        return
+    }
+    h = buf; sub(/[ \t]*\{$/, "", h)
+    print_or(h)
+    skip_depth = 1; skip_in_str = 0; skip_raw_hashes = -1
+    state = "skip"; back = "top"
+}
+
+END {
+    finish_file()
+    if (failed) exit 1
+}
+AWK
