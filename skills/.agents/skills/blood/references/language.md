@@ -90,7 +90,7 @@ Every form in the left column checks on `dev`:
 | `provide { std.mem.Arena } { .. }` | `region { .. }` | Arena-allocated slices live inside the block |
 | `s.len()`, `xs.len()`, `v.len()` | `s.len` | The field form still works on text, slices and arrays |
 | `v.get_view(i)`, `m.get_view(k)`, `.get_cloned(..)` | `v.get(i)?` when absence is normal | `Option<view T>` borrows, `Option<T>` clones |
-| `dbg(expr)` | hand-written prints | On native targets, prints to stderr (discarded on Wasm), prefixed with `file:line` when source coordinates are present (omitting the prefix when unlocated); returns the value unchanged without cloning or requiring a service. Release builds (`blood build` without `--dev`, `blood run --release`, `blood test --release`, and `--emit ir` / `--emit-ir`, even with `--dev`) strip `std.dbg` even with `--symbols` (where supported), skipping `std.Show` and stderr output while still evaluating and returning `expr`; release `blood build`, `--emit ir` / `--emit-ir`, and `blood run --release` (when compiling; warm standalone-script cache hits do not replay it) emit `warning[dbg_in_release]`. In external dependencies, calling unshadowed `dbg(expr)` or `std.dbg`, or passing `std.dbg` as a callback/`fn` argument, fails `dbg_in_external` — remove it, or accept `needs { std.Log }` and log through `std.Log` (shadowed `dbg` is unaffected; stored generic `fn` values of `std.dbg` are rejected as unsupported) |
+| `dbg(expr)` | hand-written prints | On native targets, prints to stderr (discarded on Wasm), prefixed with `file:line` when source coordinates are present (omitting the prefix when unlocated); returns the value unchanged without cloning or requiring a service. Release builds (`blood build` without `--dev`, `blood run --release`, `blood test --release`, and `--emit ir` / `--emit-ir`, even with `--dev`) strip `std.dbg` even with `--symbols` (where supported), skipping `std.Show` and stderr output while still evaluating and returning `expr`, and emit `warning[dbg_in_release]` (warm standalone `blood run` cache hits do not replay it). In external dependencies, calling unshadowed `dbg(expr)` or `std.dbg`, or passing `std.dbg` as a callback/`fn` argument, fails `dbg_in_external` — remove it, or accept `needs { std.Log }` and log through `std.Log` (shadowed `dbg` is unaffected; stored generic `fn` values of `std.dbg` are rejected as unsupported) |
 | `for i in 0..n` / `for x in xs` | `for i: u64 in 0..n` / `for x: T in xs` | Also omit binder types in comprehensions (`[e * 2 for e in v]`) |
 | `[]` / `Map.new()` | `Vec.new<T>()` / `Map.new<K, V>()` | `[]` builds empty typed `Vec`, `Map`, or `Set` (`[:]` is refused) |
 | `return` / `break` | `return ()` / `break ()` | Bare exits return `()` |
@@ -314,8 +314,8 @@ Canonical syntax (`v0.0.17`+) uses brace closures and arrow types; unambiguous l
   use normal closure lowering rather than forced splicing. Struct literals (`Thing { a, b }`,
   `.{ a, b }`) have no depth-0 `=>`, so they stay distinct; a newline before `{` does not attach a
   trailing closure. Inside `if`, `while`, `match`, and `for` headers, parenthesize the callback or
-  call (`if xs.any({ x => x > 0 }) { ... }` or `if (xs.any { x => x > 0 }) { ... }`; `if`, `while`,
-  and `for` emit a targeted `syntax_error` hint — see `traps.md`).
+  call (`if xs.any({ x => x > 0 }) { ... }` or `if (xs.any { x => x > 0 }) { ... }`; each header
+  emits a targeted `syntax_error` hint; see `traps.md`).
 - **Zero-argument closures:** Prefer `retry() { refresh() }` (or `retry() {}`) for trailing calls;
   paren-free `retry { => refresh() }` also parses, and `{ => refresh() }` is required in argument
   position (`schedule({ => refresh() })`). `{ refresh() }` stays an ordinary eager block, and bare

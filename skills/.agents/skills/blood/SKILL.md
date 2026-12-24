@@ -13,7 +13,7 @@ Store-backed `.blood` language (`.blood/store` else `.blood/store-main`; `--db D
 
 > **Pre-alpha:** No back-compat before 1.0. Crypto (`std.crypto`, `std.hash` BLAKE3, `pkg/bls`, `pkg/jwt`, `pkg/kzg`, `pkg/merkle`, `pkg/secp256k1`) and TLS (`pkg/tls`, `pkg/tls/io`, `pkg/http/tls`) are unaudited — **not for production**.
 
-The `v0.0.19` snapshot matches the syntax below.
+The `v0.0.21` snapshot matches the syntax below.
 
 ## Write this
 
@@ -106,7 +106,7 @@ Add a `Dep` instead of reimplementing (`blood guide packages` says what each one
 - **Text:** `pkg/regex` `pkg/diff` `pkg/fuzzy` `pkg/syntax` `pkg/grammar` `pkg/tree_sitter` `pkg/ansi`
 - **UI/media:** `pkg/ui` `pkg/tui` `pkg/terminal` `pkg/vt` `pkg/pty` `pkg/image` `pkg/audio` `pkg/flac` `pkg/ffv1` `pkg/color` `pkg/gpu` `pkg/shader` `pkg/materials` `pkg/motion` `pkg/noise`
 - **Math/crypto/time:** `pkg/math` `pkg/blas` `pkg/uint` `pkg/kmeans` `pkg/bls` `pkg/kzg` `pkg/merkle` `pkg/secp256k1` `pkg/time` `pkg/timeline` `pkg/schedule` `pkg/decimal` `pkg/rational`
-- **OS/tooling:** `pkg/core` `pkg/abi` `pkg/objc` `pkg/jni` `pkg/log` `pkg/pool` `pkg/walk` `pkg/watch` `pkg/verify` `pkg/metrics` `pkg/otel`
+- **OS/tooling:** `pkg/core` `pkg/abi` `pkg/objc` `pkg/jni` `pkg/log` `pkg/pool` `pkg/walk` `pkg/watch` `pkg/verify` `pkg/metrics` `pkg/otel` `pkg/lua`
 
 ## A project
 
@@ -157,7 +157,7 @@ Global flags: `--db`, `--store-branch` (not `test`), `--json`, `--color`, `--no-
 ```sh
 (
   set -eu
-  ver=0.0.19
+  ver=0.0.21
   platform=$(uname -sm) || exit 1
   case "$platform" in
     "Darwin arm64") host=macos-arm64 ;;

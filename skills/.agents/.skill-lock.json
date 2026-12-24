@@ -22,14 +22,14 @@
   ],
   "skills": {
     "blood": {
-      "commit": "c8cd56a608c76d2269ff8fb8634c0d7fa54376cc",
+      "commit": "589a050068ad6ed22dda66d1618fbc3dc113358f",
       "installedAt": "2026-12-23T07:28:19.496Z",
-      "skillFolderHash": "2420f19e6abea5b69abb332c652fcaade3675dc9",
+      "skillFolderHash": "b2764d6f35110c4d1c581e7a51ca6e99a175486e",
       "skillPath": "skills/blood/SKILL.md",
       "source": "anomalyco/blood",
       "sourceType": "github",
       "sourceUrl": "https://github.com/anomalyco/blood.git",
-      "updatedAt": "2026-12-23T07:28:19.496Z"
+      "updatedAt": "2026-12-24T08:46:43.229Z"
     },
     "code-review": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
@@ -60,14 +60,14 @@
       "updatedAt": "2026-10-12T08:35:45.707Z"
     },
     "domain-modeling": {
-      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
       "installedAt": "2026-06-26T05:51:16.145Z",
-      "skillFolderHash": "6e2e1a485c9806f700102f7da1a5b0fa8a851dda",
+      "skillFolderHash": "90d03a77a5adb39531a69455cbf1f9bf7ef4fcd1",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "updatedAt": "2026-12-19T18:08:10.699Z"
+      "updatedAt": "2026-12-24T08:46:43.240Z"
     },
     "gh-stack": {
       "installedAt": "2026-08-13T06:02:38Z",
@@ -209,14 +209,14 @@
       "updatedAt": "2026-11-29T12:28:37.268Z"
     },
     "simple-english": {
-      "commit": "734fff77690391ec107790eb8faebf2af599d28d",
+      "commit": "01c43f690f33631d788e0af3055c1c07d5974128",
       "installedAt": "2026-08-20T05:52:17.473Z",
-      "skillFolderHash": "8c40b334b8b80ca2c9daa23b50df19eafb1dc8ec",
+      "skillFolderHash": "0b8ffd3f87b7aab91b73c6da934f987c58b8e6b8",
       "skillPath": "skills/simple-english/SKILL.md",
       "source": "AminBlg/SimpleEnglish",
       "sourceType": "github",
       "sourceUrl": "https://github.com/AminBlg/SimpleEnglish.git",
-      "updatedAt": "2026-12-19T18:08:47.731Z"
+      "updatedAt": "2026-12-24T08:46:46.082Z"
     },
     "socratic-tutor": {
       "installedAt": "2026-11-12T09:41:37.679Z",
